@@ -38,14 +38,10 @@ impl SourceRange {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub struct SourceValue<T> {
     pub value: T,
     pub range: SourceRange
-}
-
-impl<T> SourceValue<T> {
-    
 }
 
 #[derive(Debug)]
@@ -58,6 +54,7 @@ impl Source {
         Source {input}
     }
 
+    // ok
     pub fn handle_parse_error(&self, err: ParseError) {
         println!("<{}:{}>: \x1b[31;1mparse error\x1b[0m: {}", err.range.begin.row, err.range.begin.col, err.msg);
         println!("\t|");

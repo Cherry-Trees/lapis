@@ -1,3 +1,11 @@
+term true x y {
+    x
+}
+
+term false {
+    flip fst
+}
+
 term flip f x y {
     f y x
 }

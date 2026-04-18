@@ -1,5 +1,6 @@
 // use crate::lexer::Token;
 
+use crate::ast::Ast;
 use crate::source::Source;
 use crate::parser::Parser;
 
@@ -7,6 +8,7 @@ pub mod parser;
 pub mod ast;
 pub mod r#type;
 pub mod source;
+pub mod gm;
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -24,7 +26,14 @@ fn main() {
         }
     );
 
-    let mut parser = Parser::new(src.input.as_bytes());
-    let ast = parser.stmt();
-    dbg!(ast);
+    match Parser::new(src.input.as_bytes()).parse() {
+        Ok(stmts) => {
+            for stmt in stmts {
+                let mut instrs: Vec<gm::Instruction> = Vec::new();
+                stmt.compile(gm::Env::Nil, &mut instrs);
+                dbg!(instrs);
+            }
+        },
+        Err(e) => src.handle_parse_error(e),
+    }
 }

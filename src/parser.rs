@@ -4,7 +4,7 @@ use crate::{
     source::{SourceRange, SourceValue}
 };
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub enum Token<'a> {
     Eof,
     LowerIdent(&'a [u8]),
@@ -45,10 +45,22 @@ pub struct Parser<'a> {
 }
 
 impl<'a> Parser<'a> {
+
     pub fn new(bytes: &'a [u8]) -> Self {
         Parser { 
             bytes: bytes, 
             range: SourceRange::new()
+        }
+    }
+
+    pub fn parse(&mut self) -> Result<Vec<Stmt<'a>>, ParseError> {
+        let mut stmts = Vec::<Stmt<'a>>::new();
+        loop {
+            let token = self.peek()?;
+            match token.value {
+                Token::Eof => break Ok(stmts),
+                _ => stmts.push(self.stmt()?),
+            }
         }
     }
 
@@ -100,7 +112,7 @@ impl<'a> Parser<'a> {
         self
     }
 
-    pub fn peek(&mut self) -> Result<SourceValue<Token<'a>>, ParseError> {
+    fn peek(&mut self) -> Result<SourceValue<Token<'a>>, ParseError> {
         self
             .reset()
             .clean()
@@ -182,7 +194,7 @@ impl<'a> Parser<'a> {
         self
     }
 
-    pub fn stmt(&mut self) -> Result<Stmt<'a>, ParseError> {
+    fn stmt(&mut self) -> Result<Stmt<'a>, ParseError> {
         let token = self.peek()?;
         match token.value {
             Token::Term => self
@@ -263,7 +275,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    pub fn expr(&mut self) -> Result<Box<Expr<'a>>, ParseError> {
+    fn expr(&mut self) -> Result<Box<Expr<'a>>, ParseError> {
         match self.expr_primary()? {
             Some(expr) => self.expr_right(expr),
             _ => Err(
@@ -337,5 +349,4 @@ impl<'a> Parser<'a> {
         )
     }
      
-    
 }

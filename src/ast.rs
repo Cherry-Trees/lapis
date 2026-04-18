@@ -1,5 +1,5 @@
 
-use crate::{parser::Parser, source::SourceValue, r#type::Type};
+use crate::{gm, source::SourceValue, r#type::Type};
 
 #[derive(Debug)]
 pub enum Pattern<'a> {
@@ -34,14 +34,49 @@ pub enum Expr<'a> {
 #[derive(Debug)]
 pub enum Stmt<'a> {
     Term(
-        SourceValue<&'a [u8]>,
-        Vec<SourceValue<&'a [u8]>>,
-        Box<Expr<'a>>
+        SourceValue<&'a [u8]>,      // Name
+        Vec<SourceValue<&'a [u8]>>, // Parameters
+        Box<Expr<'a>>               // Body
     ),
 }
 
 pub trait Ast<'a> {
-    fn parse(parser: Parser) -> Self;
-    fn type_check(&self) -> Type<'a>;
-    fn compile(&self) -> Vec<()>; // Vec<Instruction>
+    // fn type_check(&self) -> Type<'a>;
+    fn compile(self, env: gm::Env<'a>, instrs: &mut Vec<gm::Instruction<'a>>);
+}
+
+impl<'a> Ast<'a> for Expr<'a> {
+    fn compile(self, env: gm::Env<'a>, instrs: &mut Vec<gm::Instruction<'a>>) {
+        match self {
+            Expr::App(left, right) => {
+                right.compile(env.clone(), instrs);
+                left.compile(gm::Env::Offset(1, Box::new(env)), instrs);
+                instrs.push(gm::Instruction::MakeApp);
+            }
+            Expr::Var(src_name) => instrs.push(
+                match env.get_addr(src_name.value) {
+                    Some(addr) => gm::Instruction::Push(addr),
+                    _ => gm::Instruction::PushGlobal(src_name)
+                }
+            ),
+            Expr::Int(src_int) => instrs.push(gm::Instruction::PushInt(src_int))
+        }
+    }
+}
+
+impl<'a> Ast<'a> for Stmt<'a> {
+    fn compile(self, mut env: gm::Env<'a>, instrs: &mut Vec<gm::Instruction<'a>>) {
+        match self {
+            Stmt::Term(_, params, body) => {
+                for param in params.iter().rev() {
+                    env = gm::Env::Name(param.clone(), Box::new(env))
+                }
+                
+                body.compile(env, instrs);
+                instrs.push(gm::Instruction::Update(params.len()));
+                instrs.push(gm::Instruction::Pop(params.len()));
+                instrs.push(gm::Instruction::Unwind);
+            }
+        }
+    }
 }
