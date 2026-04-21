@@ -1,0 +1,83 @@
+term main {
+    int (fib i16)
+}
+
+term i0 f x {
+    x
+}
+
+term i1 f x {
+    f x
+}
+
+term i2 f x {
+    f (f x)
+}
+
+term i3 f x {
+    f (f (f x))
+}
+
+term i4 f x {
+    f (f (f (f x)))
+}
+
+term i16 {
+    mult i4 i4
+}
+
+term fib n {
+    if (isZero n) i0 (
+        if (isZero (pred n)) i1 (
+            plus (fib (pred n)) (fib (pred (pred n)))
+        )
+    )
+}
+    
+term predP f g h {
+    h (g f)
+}
+
+term pred n f x {
+    n (predP f) (true x) id
+}
+
+term succ n f x {
+    f (n f x)
+}
+
+term plus m n {
+    m succ n
+}
+
+term mult m n {
+    m (plus n) i0
+}
+
+term int f {
+    f inc 0
+}
+
+term inc {
+    add 1
+}
+
+term id x {
+    x
+}
+
+term isZero n {
+    n (true false) true
+}
+
+term true x y {
+    x
+}
+
+term false x y {
+    y
+}
+
+term if p a b {
+    p a b
+}

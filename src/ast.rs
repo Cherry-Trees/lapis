@@ -1,4 +1,6 @@
 
+use std::collections::VecDeque;
+
 use crate::{gm, source::SourceValue, r#type::Type};
 
 #[derive(Debug)]
@@ -42,30 +44,30 @@ pub enum Stmt<'a> {
 
 pub trait Ast<'a> {
     // fn type_check(&self) -> Type<'a>;
-    fn compile(self, env: gm::Env<'a>, instrs: &mut Vec<gm::Instruction<'a>>);
+    fn compile(&self, env: gm::Env<'a>, instrs: &mut VecDeque<gm::Instruction<'a>>);
 }
 
 impl<'a> Ast<'a> for Expr<'a> {
-    fn compile(self, env: gm::Env<'a>, instrs: &mut Vec<gm::Instruction<'a>>) {
+    fn compile(&self, env: gm::Env<'a>, instrs: &mut VecDeque<gm::Instruction<'a>>) {
         match self {
             Expr::App(left, right) => {
                 right.compile(env.clone(), instrs);
                 left.compile(gm::Env::Offset(1, Box::new(env)), instrs);
-                instrs.push(gm::Instruction::MakeApp);
+                instrs.push_back(gm::Instruction::MakeApp);
             }
-            Expr::Var(src_name) => instrs.push(
+            Expr::Var(src_name) => instrs.push_back(
                 match env.get_addr(src_name.value) {
                     Some(addr) => gm::Instruction::Push(addr),
-                    _ => gm::Instruction::PushGlobal(src_name)
+                    _ => gm::Instruction::PushGlobal(*src_name)
                 }
             ),
-            Expr::Int(src_int) => instrs.push(gm::Instruction::PushInt(src_int))
+            Expr::Int(src_int) => instrs.push_back(gm::Instruction::PushInt(*src_int))
         }
     }
 }
 
 impl<'a> Ast<'a> for Stmt<'a> {
-    fn compile(self, mut env: gm::Env<'a>, instrs: &mut Vec<gm::Instruction<'a>>) {
+    fn compile(&self, mut env: gm::Env<'a>, instrs: &mut VecDeque<gm::Instruction<'a>>) {
         match self {
             Stmt::Term(_, params, body) => {
                 for param in params.iter().rev() {
@@ -73,9 +75,9 @@ impl<'a> Ast<'a> for Stmt<'a> {
                 }
                 
                 body.compile(env, instrs);
-                instrs.push(gm::Instruction::Update(params.len()));
-                instrs.push(gm::Instruction::Pop(params.len()));
-                instrs.push(gm::Instruction::Unwind);
+                instrs.push_back(gm::Instruction::Update(params.len()));
+                instrs.push_back(gm::Instruction::Pop(params.len()));
+                instrs.push_back(gm::Instruction::Unwind);
             }
         }
     }

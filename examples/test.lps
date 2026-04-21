@@ -1,8 +1,12 @@
-term true x y {
+term main {
+    snd 1 (snd 2 5)
+}
+
+term fst x y {
     x
 }
 
-term false {
+term snd {
     flip fst
 }
 

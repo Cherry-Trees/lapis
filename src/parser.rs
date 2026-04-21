@@ -123,11 +123,11 @@ impl<'a> Parser<'a> {
                 value: match self.move_byte() {
                     Some(c) => match c {
                         b'A'..=b'Z' => {
-                            self.move_byte_while(|c| c.is_ascii_alphabetic());
+                            self.move_byte_while(|c| c.is_ascii_alphanumeric());
                             Token::UpperIdent(&self.bytes[self.range.index_range()])
                         },
                         b'a'..=b'z' => {
-                            self.move_byte_while(|c| c.is_ascii_alphabetic());
+                            self.move_byte_while(|c| c.is_ascii_alphanumeric());
                             match &self.bytes[self.range.index_range()] {
                                 b"term" => Token::Term,
                                 b"enum" => Token::Enum,
