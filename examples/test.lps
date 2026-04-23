@@ -1,15 +1,9 @@
-term main {
-    snd 1 (snd 2 5)
-}
-
-term fst x y {
-    x
-}
-
-term snd {
-    flip fst
-}
-
-term flip f x y {
-    f y x
+def main {
+    let add2 = add 2;
+    let x = {
+        let x = 100;
+        add x 1
+    };
+    let y = add2 6;
+    add x y
 }

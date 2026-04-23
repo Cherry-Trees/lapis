@@ -1,4 +1,3 @@
-// use crate::{ast::Expr, source::{SourceRange, SourceTrace}};
 use crate::{
     ast::{Expr, Stmt}, 
     source::{SourceRange, SourceValue}
@@ -24,8 +23,9 @@ pub enum Token<'a> {
     Colon,
     Semicolon,
     Arrow,
+    Equal,
 
-    Term,
+    Def,
     Enum,
     Struct,
     Let,
@@ -129,7 +129,7 @@ impl<'a> Parser<'a> {
                         b'a'..=b'z' => {
                             self.move_byte_while(|c| c.is_ascii_alphanumeric());
                             match &self.bytes[self.range.index_range()] {
-                                b"term" => Token::Term,
+                                b"def" => Token::Def,
                                 b"enum" => Token::Enum,
                                 b"struct" => Token::Struct,
                                 b"let" => Token::Let,
@@ -154,6 +154,7 @@ impl<'a> Parser<'a> {
                         b',' => Token::Comma,
                         b':' => Token::Colon,
                         b';' => Token::Semicolon,
+                        b'=' => Token::Equal,
                         b'-' => {
                             match self.move_byte() {
                                 Some(b'>') => Token::Arrow,
@@ -197,20 +198,21 @@ impl<'a> Parser<'a> {
     fn stmt(&mut self) -> Result<Stmt<'a>, ParseError> {
         let token = self.peek()?;
         match token.value {
-            Token::Term => self
+            Token::Def => self
                 .consume()
-                .term(),
+                .def(),
             Token::Enum => todo!(),
+            Token::Struct => todo!(),
             _ => return Err(
                 ParseError { 
-                    msg: String::from("Expected term or type definition"), 
+                    msg: String::from("Expected def or type definition"), 
                     range: token.range 
                 }
             )
         }
     }
 
-    fn term(&mut self) -> Result<Stmt<'a>, ParseError> {
+    fn def(&mut self) -> Result<Stmt<'a>, ParseError> {
         let mut token = self.peek()?;
         match token.value {
             Token::LowerIdent(name) => {
@@ -219,48 +221,52 @@ impl<'a> Parser<'a> {
                 let mut params = Vec::new();
                 loop {
                     token = self.peek()?;
-                    match token.value {
-                        Token::LowerIdent(param) => params.push(
+                    if let Token::LowerIdent(param) = token.value {
+                        params.push(
                             SourceValue {
                                 value: param,
                                 range: token.range
                             }
-                        ),
-                        _ => break
+                        )
+                    }
+                    else {
+                        break;
                     }
                     self.consume();
                 }
 
-                match token.value {
-                    Token::LeftBrace => {
+                token = self.peek()?;
+                if let Token::LeftBrace = token.value {
+                    self.consume();
+                    let chain_expr = self.expr_chain()?;
+                    token = self.peek()?;
+                    if let Token::RightBrace = token.value {
                         self.consume();
-                        let expr = self.expr()?;
-                        token = self.peek()?;
-                        match token.value {
-                            Token::RightBrace => {
-                                self.consume();
-                                Ok(
-                                    Stmt::Term(
-                                        SourceValue {
-                                            value: name, 
-                                            range: name_range 
-                                        }, 
-                                        params, 
-                                        expr
-                                    )
-                                )
-                            }
-                            _ => Err(
-                                ParseError { 
-                                    msg: String::from("Expected \'}\' in term definition"), 
-                                    range: token.range 
-                                }
+                        Ok(
+                            Stmt::Def(
+                                SourceValue {
+                                    value: name, 
+                                    range: name_range 
+                                }, 
+                                params, 
+                                chain_expr
                             )
-                        }
+                        )
                     }
-                    _ => Err(
-                        ParseError {
-                            msg: String::from("Expected \'{\' in term definition"), 
+                    else {
+                        Err(
+                            ParseError { 
+                                msg: String::from("Expected \'}\' at the end of definition"), 
+                                range: token.range 
+                            }
+                        )
+                    }
+                    
+                }
+                else {
+                    Err(
+                        ParseError { 
+                            msg: String::from("Expected \'{\' at the start of definition"), 
                             range: token.range 
                         }
                     )
@@ -268,10 +274,88 @@ impl<'a> Parser<'a> {
             }
             _ => Err(
                 ParseError {
-                    msg: String::from("Expected identifier in term definition"), 
+                    msg: String::from("Expected identifier in definition"), 
                     range: token.range 
                 }
             )
+        }
+    }
+
+    fn expr_chain(&mut self) -> Result<Box<Expr<'a>>, ParseError> {
+        let mut token = self.peek()?;
+        let name = if let Token::Let = token.value {
+            token = self
+                .consume()
+                .peek()?;
+
+            if let Token::LowerIdent(name) = token.value {
+                let name_range = token.range;
+                token = self
+                    .consume()
+                    .peek()?;
+
+                let mut params = Vec::new();
+                while let Token::LowerIdent(param_name) = token.value {
+                    params.push(
+                        SourceValue {
+                            value: param_name,
+                            range: token.range
+                        }
+                    );
+                    token = self
+                        .consume()
+                        .peek()?;
+                }
+
+                if let Token::Equal = token.value {
+                    self.consume();
+                    Some((
+                        SourceValue { value: name, range: name_range },
+                        params
+                    ))
+                }
+                else {
+                    return Err(
+                        ParseError {
+                            msg: String::from("Expected \'=\' in let expression"),
+                            range: token.range
+                        }
+                    )
+                }
+            }
+            else {
+                return Err(
+                    ParseError {
+                        msg: String::from("Expected identifier in let expression"),
+                        range: token.range
+                    }
+                )
+            }
+        }
+        else {
+            None
+        };
+        
+        let expr = self.expr()?;
+        token = self.peek()?;
+        if let Token::Semicolon = token.value {
+            token = self
+                .consume()
+                .peek()?;
+
+            Ok(Box::new(Expr::Let(
+                name, 
+                expr,
+                if let Token::RightBrace = token.value {
+                    Box::new(Expr::Unit(token.range))
+                }
+                else {
+                    self.expr_chain()?
+                }
+            )))
+        }
+        else {
+            Ok(expr)
         }
     }
 
@@ -289,13 +373,8 @@ impl<'a> Parser<'a> {
 
     fn expr_right(&mut self, mut left: Box<Expr<'a>>) -> Result<Box<Expr<'a>>, ParseError> {
         while let Some(right) = self.expr_primary()? {
-            left = Box::new(
-                Expr::App(
-                    left, 
-                    right
-                )
-            );
-        };
+            left = Box::new(Expr::App(left, right));
+        }
         Ok(left)
     }
     
@@ -303,35 +382,17 @@ impl<'a> Parser<'a> {
         let mut token = self.peek()?;
         Ok(
             match token.value {
-                Token::Int(n) => {
+                Token::Int(int) => {
                     self.consume();
-                    Some(
-                        Box::new(
-                            Expr::Int(
-                                SourceValue { 
-                                    value: n, 
-                                    range: token.range 
-                                }
-                            )
-                        )
-                    )
+                    Some(Box::new(Expr::Int(SourceValue { value: int, range: token.range })))
                 },
-                Token::LowerIdent(s) => {
+                Token::LowerIdent(name) => {
                     self.consume();
-                    Some(
-                        Box::new(
-                            Expr::Var(
-                                SourceValue { 
-                                    value: s, 
-                                    range: token.range 
-                                }
-                            )
-                        )
-                    )
+                    Some(Box::new(Expr::Var(SourceValue { value: name, range: token.range })))
                 },
                 Token::LeftParen => {
                     self.consume();
-                    let inner = self.expr()?;
+                    let inner_expr = self.expr()?;
                     token = self.peek()?;
                     match token.value {
                         Token::RightParen => self.consume(),
@@ -342,11 +403,29 @@ impl<'a> Parser<'a> {
                             }
                         )
                     };
-                    Some(inner)
+                    Some(inner_expr)
                 }
+                Token::LeftBrace => {
+                    let chain_expr = self
+                        .consume()
+                        .expr_chain()?;
+
+                    token = self.peek()?;
+                    if let Token::RightBrace = token.value {
+                        self.consume();
+                    }
+                    else {
+                        return Err(
+                            ParseError { 
+                                msg: String::from("Expected \'}\' in expression"), 
+                                range: token.range 
+                            }
+                        )
+                    }
+                    Some(chain_expr)
+                },
                 _ => None
             }
         )
     }
-     
 }

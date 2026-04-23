@@ -1,32 +1,40 @@
-term main {
+def main {
     int (fib i16)
 }
 
-term i0 f x {
+def i0 f x {
     x
 }
 
-term i1 f x {
+def i1 f x {
     f x
 }
 
-term i2 f x {
+def i2 f x {
     f (f x)
 }
 
-term i3 f x {
+def i3 f x {
     f (f (f x))
 }
 
-term i4 f x {
+def i4 f x {
     f (f (f (f x)))
 }
 
-term i16 {
+def i5 f x {
+    f (f (f (f (f x))))
+}
+
+def i16 {
     mult i4 i4
 }
 
-term fib n {
+def i25 {
+    mult i5 i5
+}
+
+def fib n {
     if (isZero n) i0 (
         if (isZero (pred n)) i1 (
             plus (fib (pred n)) (fib (pred (pred n)))
@@ -34,50 +42,50 @@ term fib n {
     )
 }
     
-term predP f g h {
+def predP f g h {
     h (g f)
 }
 
-term pred n f x {
+def pred n f x {
     n (predP f) (true x) id
 }
 
-term succ n f x {
+def succ n f x {
     f (n f x)
 }
 
-term plus m n {
+def plus m n {
     m succ n
 }
 
-term mult m n {
+def mult m n {
     m (plus n) i0
 }
 
-term int f {
+def int f {
     f inc 0
 }
 
-term inc {
+def inc {
     add 1
 }
 
-term id x {
+def id x {
     x
 }
 
-term isZero n {
+def isZero n {
     n (true false) true
 }
 
-term true x y {
+def true x y {
     x
 }
 
-term false x y {
+def false x y {
     y
 }
 
-term if p a b {
+def if p a b {
     p a b
 }

@@ -21,8 +21,6 @@ impl<'a> Env<'a> {
     }
 }
 
-
-
 #[derive(Debug, Clone, Copy)]
 pub enum Instruction<'a> {
     Unwind,
@@ -30,42 +28,38 @@ pub enum Instruction<'a> {
     PushGlobal(SourceValue<&'a [u8]>),
     PushInt(SourceValue<i32>),
     MakeApp,
-    // Slide(usize),
+    Slide(usize),
     Update(usize),
     Pop(usize),
-    // Alloc(usize),
-    // Eval,
+    Alloc(usize),
+    Eval,
     // Pack(usize),
     // Jump, // idk
     // Split(usize),
     // Print,
-    // Add
+    Add
 }
 
 pub mod interp {
 
     use super::*;
-    use crate::source::SourceRange;
     use std::{
         cell::RefCell, collections::{
             HashMap, 
             VecDeque
-        }, rc::Rc, str::from_utf8
+        }, rc::Rc
     };
 
     #[derive(Debug)]
-    pub struct RuntimeError {
-        pub msg: String,
-        pub range: SourceRange
-    }
+    pub struct RuntimeError(String);
 
     #[derive(Debug, Clone)]
     pub enum Node<'a> {
-        Int(SourceValue<i32>),
-        Global(SourceValue<&'a [u8]>, usize, VecDeque<Instruction<'a>>),
+        Int(i32),
+        Global(usize, VecDeque<Instruction<'a>>),
         Data(usize, Vec<Rc<RefCell<Node<'a>>>>),
         App(Rc<RefCell<Node<'a>>>, Rc<RefCell<Node<'a>>>),
-        Ind(Rc<RefCell<Node<'a>>>)
+        Ind(Option<Rc<RefCell<Node<'a>>>>)
     }
 
     #[derive(Debug)]
@@ -133,6 +127,35 @@ pub mod interp {
             }
         }
 
+        pub fn core() -> Self {
+            State {
+                globals: HashMap::from([
+                    (
+                        b"add"
+                            .as_slice(),
+                        Rc::new(
+                            RefCell::new(
+                                Node::Global(
+                                    2, 
+                                    VecDeque::from([
+                                        Instruction::Push(1),
+                                        Instruction::Eval,
+                                        Instruction::Push(1),
+                                        Instruction::Eval,
+                                        Instruction::Add,
+                                        Instruction::Update(2),
+                                        Instruction::Pop(2),
+                                        Instruction::Unwind
+                                    ])
+                                )
+                            )
+                        )
+                    )
+                ]), 
+                scopes: vec![Scope::new()]
+            }
+        }
+
         fn pop_stack(&mut self) {
             self.scopes.pop();
         }
@@ -182,21 +205,13 @@ pub mod interp {
         }
 
         fn push_int(&mut self, src_int: SourceValue<i32>) {
-            self.push_node(Rc::new(RefCell::new(Node::Int(src_int))))
+            self.push_node(Rc::new(RefCell::new(Node::Int(src_int.value))))
         }
 
         fn push_global(&mut self, src_name: SourceValue<&'a [u8]>) -> Result<(), RuntimeError> {
             match self.globals.get(src_name.value) {
-                Some(node) => {
-                    self.push_node(node.clone());
-                    Ok(())
-                },
-                _ => Err(
-                    RuntimeError { 
-                        msg: String::from("HELLO"), 
-                        range: src_name.range 
-                    }
-                )
+                Some(node) => Ok(self.push_node(node.clone())),
+                _ => Err(RuntimeError(String::from("HELLO")))
             }
         }
 
@@ -218,11 +233,22 @@ pub mod interp {
             self.push_node(Rc::new(RefCell::new(Node::App(left, right))))
         }
 
+        fn slide(&mut self, count: usize) {
+            *self.peek_node_mut(count) = self.peek_node(0);
+            self.pop(count)
+        }
+
+        fn alloc(&mut self, count: usize) {
+            for _ in 0..count {
+                self.push_node(Rc::new(RefCell::new(Node::Ind(None))))
+            }
+        }
+
         fn update(&mut self, count: usize) {
             let to = self.peek_node(0);
             self.pop_node();
             let from = self.peek_node(count);
-            *from.borrow_mut() = Node::Ind(to);
+            *from.borrow_mut() = Node::Ind(Some(to));
         }
 
         fn unwind(&mut self) -> Result<(), RuntimeError> {
@@ -232,17 +258,12 @@ pub mod interp {
                     self.push_node(left.clone());
                     self.push_front_instruction(Instruction::Unwind);
                 }
-                Node::Global(ref src_name, ref arity, ref instrs) => {
+                Node::Global(ref arity, ref instrs) => {
                     assert!(self.top_scope().stack.len() > *arity); // The (eventual) type checker should ensure this never happens
                     for i in 1..=*arity {
                         *self.peek_node_mut(i - 1) = match *self.peek_node(i).borrow() {
                             Node::App(_, ref right) => right.clone(),
-                            _ => return Err(
-                                RuntimeError { 
-                                    msg: String::from("Not enough applications"), // Same with this
-                                    range: src_name.range 
-                                }
-                            )
+                            _ => return Err(RuntimeError(String::from("Not enough applications")))
                         };
                     }
                     for instr in instrs.iter().rev() {
@@ -251,7 +272,7 @@ pub mod interp {
                 }
                 Node::Ind(ref next) => {
                     self.pop_node();
-                    self.push_node(next.clone());
+                    self.push_node(next.as_ref().unwrap().clone());
                     self.push_front_instruction(Instruction::Unwind);
                 }
                 _ => {
@@ -264,9 +285,33 @@ pub mod interp {
             Ok(())
         }
 
-        // fn eval(&mut self) {
+        fn eval(&mut self) {
+            let node = self.peek_node(0);
+            self.pop_node();
 
-        // }
+            self.scopes.push(
+                Scope { 
+                    stack: vec![node], 
+                    instrs: VecDeque::from([Instruction::Unwind])
+                }
+            );
+        }
+
+        fn add(&mut self) -> Result<(), RuntimeError> {
+            let lnode = self.peek_node(0);
+            self.pop_node();
+            let rnode = self.peek_node(0);
+            self.pop_node();
+
+            // I have to do two match statements here instead of a pair to not make a copy
+            match *lnode.borrow() {
+                Node::Int(ref lint) => match *rnode.borrow() {
+                    Node::Int(ref rint) => Ok(self.push_node(Rc::new(RefCell::new(Node::Int(lint + rint))))),
+                    _ => Err(RuntimeError(String::from("Could not add")))
+                }
+                _ => Err(RuntimeError(String::from("Could not add")))
+            }
+        }
 
         fn step(&mut self) -> Result<(), RuntimeError> {
             let instr = self.next_instruction();
@@ -278,8 +323,14 @@ pub mod interp {
                 Instruction::PushGlobal(src_name) => self.push_global(src_name),
                 Instruction::PushInt(src_int) => Ok(self.push_int(src_int)),
                 Instruction::MakeApp => Ok(self.make_app()),
+                Instruction::Slide(count) => Ok(self.slide(count)),
+                Instruction::Alloc(count) => Ok(self.alloc(count)),
                 Instruction::Update(count) => Ok(self.update(count)),
-                Instruction::Pop(count) => Ok(self.pop(count))
+                Instruction::Pop(count) => Ok(self.pop(count)),
+                Instruction::Eval => Ok(self.eval()),
+                Instruction::Add => self.add(),
+                
+                _ => todo!()
             }
         }
 
@@ -292,4 +343,12 @@ pub mod interp {
 
     }
 
+    impl<'a> From<HashMap<&'a [u8], Rc<RefCell<Node<'a>>>>> for State<'a> {
+        fn from(value: HashMap<&'a [u8], Rc<RefCell<Node<'a>>>>) -> Self {
+            State {
+                globals: value, 
+                scopes: vec![Scope::new()] 
+            }
+        }
+    }
 }
